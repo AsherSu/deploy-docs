@@ -1,0 +1,121 @@
+# Kafka 集群存储配置示例
+# 根据您的 Kubernetes 集群环境选择合适的配置
+
+# 示例 1: 使用默认存储类（推荐）
+---
+# 在主配置中删除或注释掉 storageClassName 行
+# volumeClaimTemplates:
+# - metadata:
+#     name: kafka-data
+#   spec:
+#     accessModes: ["ReadWriteOnce"]
+#     resources:
+#       requests:
+#         storage: 20Gi
+#     # 不指定 storageClassName，使用集群默认存储类
+
+# 示例 2: AWS EKS 环境
+---
+# volumeClaimTemplates:
+# - metadata:
+#     name: kafka-data
+#   spec:
+#     accessModes: ["ReadWriteOnce"]
+#     resources:
+#       requests:
+#         storage: 20Gi
+#     storageClassName: gp3  # 或 gp2
+
+# 示例 3: Google GKE 环境
+---
+# volumeClaimTemplates:
+# - metadata:
+#     name: kafka-data
+#   spec:
+#     accessModes: ["ReadWriteOnce"]
+#     resources:
+#       requests:
+#         storage: 20Gi
+#     storageClassName: standard-rwo  # 或 ssd
+
+# 示例 4: Azure AKS 环境
+---
+# volumeClaimTemplates:
+# - metadata:
+#     name: kafka-data
+#   spec:
+#     accessModes: ["ReadWriteOnce"]
+#     resources:
+#       requests:
+#         storage: 20Gi
+#     storageClassName: managed-premium  # 或 default
+
+# 示例 5: 本地开发环境 (minikube, kind, k3s)
+---
+# volumeClaimTemplates:
+# - metadata:
+#     name: kafka-data
+#   spec:
+#     accessModes: ["ReadWriteOnce"]
+#     resources:
+#       requests:
+#         storage: 20Gi
+#     storageClassName: local-path  # k3s
+#     # storageClassName: hostpath  # minikube
+#     # storageClassName: standard  # kind
+
+# 示例 6: 创建本地存储类（适用于开发测试）
+---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: kafka-local-storage
+provisioner: kubernetes.io/no-provisioner
+volumeBindingMode: WaitForFirstConsumer
+reclaimPolicy: Delete
+---
+# 对应的 PV 创建（需要为每个节点创建）
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: kafka-pv-0
+spec:
+  capacity:
+    storage: 20Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Delete
+  storageClassName: kafka-local-storage
+  hostPath:
+    path: /tmp/kafka-data-0
+    type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: kafka-pv-1
+spec:
+  capacity:
+    storage: 20Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Delete
+  storageClassName: kafka-local-storage
+  hostPath:
+    path: /tmp/kafka-data-1
+    type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: kafka-pv-2
+spec:
+  capacity:
+    storage: 20Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Delete
+  storageClassName: kafka-local-storage
+  hostPath:
+    path: /tmp/kafka-data-2
+    type: DirectoryOrCreate

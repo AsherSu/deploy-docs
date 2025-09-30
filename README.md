@@ -132,6 +132,12 @@ kubectl get storageclass
 sed -i 's/storageClassName: standard/storageClassName: <your-storage-class>/g' */*/**.yaml
 ```
 
+**重要提示**: 如果部署时遇到 `pod has unbound immediate PersistentVolumeClaims` 错误，说明存储类配置有问题：
+
+1. **检查集群是否有默认存储类**：如果有，可以删除配置文件中的 `storageClassName` 行
+2. **使用正确的存储类名**：常见存储类名包括 `gp2`、`gp3`（AWS）、`standard`、`ssd`（GKE）、`managed-premium`（Azure）、`local-path`（K3s）
+3. **参考具体部署文档**：每个中间件目录中都有针对性的存储配置说明
+
 ### 存储大小调整
 根据实际需求调整存储大小：
 
@@ -216,9 +222,10 @@ spec:
 
 ### 常见问题
 1. **Pod 启动失败**: 检查资源限制和镜像拉取
-2. **服务连接失败**: 检查网络策略和服务配置
-3. **数据丢失**: 检查存储配置和备份策略
-4. **性能问题**: 调整资源限制和配置参数
+2. **Pod 调度失败 (PVC 无法绑定)**: 检查存储类配置，参见存储配置章节
+3. **服务连接失败**: 检查网络策略和服务配置
+4. **数据丢失**: 检查存储配置和备份策略
+5. **性能问题**: 调整资源限制和配置参数
 
 ### 诊断命令
 ```bash
