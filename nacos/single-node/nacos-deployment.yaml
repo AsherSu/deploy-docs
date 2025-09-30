@@ -1,0 +1,191 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nacos
+  namespace: default
+  labels:
+    app: nacos
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: nacos
+  template:
+    metadata:
+      labels:
+        app: nacos
+    spec:
+      containers:
+      - name: nacos
+        image: nacos/nacos-server:v2.3.0
+        ports:
+        - containerPort: 8848
+          name: http
+        - containerPort: 9848
+          name: client-rpc
+        - containerPort: 9849
+          name: raft-rpc
+        env:
+        - name: MODE
+          value: "standalone"
+        - name: NACOS_APPLICATION_PORT
+          value: "8848"
+        - name: SPRING_DATASOURCE_PLATFORM
+          value: "mysql"
+        - name: MYSQL_SERVICE_HOST
+          value: "mysql-service"
+        - name: MYSQL_SERVICE_PORT
+          value: "3306"
+        - name: MYSQL_SERVICE_DB_NAME
+          value: "nacos"
+        - name: MYSQL_SERVICE_USER
+          value: "nacos"
+        - name: MYSQL_SERVICE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: nacos-secret
+              key: mysql-password
+        - name: NACOS_AUTH_ENABLE
+          value: "true"
+        - name: NACOS_AUTH_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: nacos-secret
+              key: auth-token
+        - name: NACOS_AUTH_IDENTITY_KEY
+          value: "nacos"
+        - name: NACOS_AUTH_IDENTITY_VALUE
+          value: "nacos"
+        - name: JVM_XMS
+          value: "512m"
+        - name: JVM_XMX
+          value: "512m"
+        - name: JVM_XMN
+          value: "256m"
+        volumeMounts:
+        - name: nacos-data
+          mountPath: /home/nacos/data
+        - name: nacos-logs
+          mountPath: /home/nacos/logs
+        resources:
+          limits:
+            memory: "1Gi"
+            cpu: "500m"
+          requests:
+            memory: "512Mi"
+            cpu: "250m"
+        livenessProbe:
+          httpGet:
+            path: /nacos/actuator/health
+            port: 8848
+          initialDelaySeconds: 60
+          periodSeconds: 30
+        readinessProbe:
+          httpGet:
+            path: /nacos/actuator/health
+            port: 8848
+          initialDelaySeconds: 30
+          periodSeconds: 10
+      volumes:
+      - name: nacos-data
+        persistentVolumeClaim:
+          claimName: nacos-data-pvc
+      - name: nacos-logs
+        persistentVolumeClaim:
+          claimName: nacos-logs-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nacos-service
+  namespace: default
+  labels:
+    app: nacos
+spec:
+  type: ClusterIP
+  ports:
+  - port: 8848
+    targetPort: 8848
+    name: http
+  - port: 9848
+    targetPort: 9848
+    name: client-rpc
+  - port: 9849
+    targetPort: 9849
+    name: raft-rpc
+  selector:
+    app: nacos
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: nacos-secret
+  namespace: default
+type: Opaque
+data:
+  mysql-password: bmFjb3NfcGFzc3dvcmQxMjM= # nacos_password123
+  auth-token: TmFjb3NBdXRoVG9rZW5TZWNyZXRLZXkyMDIzMTIzMQ== # NacosAuthTokenSecretKey20231231
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: nacos-data-pvc
+  namespace: default
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+  storageClassName: standard
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: nacos-logs-pvc
+  namespace: default
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 2Gi
+  storageClassName: standard
+---
+# MySQL 初始化 Job - 创建 Nacos 数据库和用户
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: nacos-mysql-init
+  namespace: default
+spec:
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+      - name: mysql-init
+        image: mysql:8.0
+        command:
+        - /bin/bash
+        - -c
+        - |
+          set -e
+          
+          # 等待 MySQL 启动
+          until mysql -h mysql-service -u root -p$MYSQL_ROOT_PASSWORD -e "SELECT 1"; do
+            echo "Waiting for MySQL..."
+            sleep 10
+          done
+          
+          # 创建 Nacos 数据库和用户
+          mysql -h mysql-service -u root -p$MYSQL_ROOT_PASSWORD << EOF
+          CREATE DATABASE IF NOT EXISTS nacos CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+          CREATE USER IF NOT EXISTS 'nacos'@'%' IDENTIFIED BY 'nacos_password123';
+          GRANT ALL PRIVILEGES ON nacos.* TO 'nacos'@'%';
+          FLUSH PRIVILEGES;
+          EOF
+          
+          echo "Nacos database and user created successfully"
+        env:
+        - name: MYSQL_ROOT_PASSWORD
+          value: "mysql_root_password123"
