@@ -129,7 +129,10 @@ spec:
       resources:
         requests:
           storage: 20Gi
-      storageClassName: standard
+      # 如果集群有默认存储类，可以注释掉 storageClassName 行
+      # 或者修改为您集群中可用的存储类名称
+      # 常见的存储类名称: gp2, gp3, local-path, hostpath, nfs-client
+      # storageClassName: standard
 ---
 apiVersion: v1
 kind: Service

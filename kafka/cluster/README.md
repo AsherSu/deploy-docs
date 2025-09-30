@@ -37,6 +37,87 @@ kafka-topics --bootstrap-server kafka-0.kafka-service:9092 --create --topic test
 kafka-topics --bootstrap-server kafka-0.kafka-service:9092 --describe --topic test-cluster
 ```
 
+## 存储配置故障排除
+
+### Pod 调度失败 - PVC 无法绑定
+
+如果遇到以下错误：
+```
+Warning FailedScheduling pod has unbound immediate PersistentVolumeClaims
+```
+
+这表示存储类配置问题，解决方法：
+
+#### 方法 1: 检查并使用集群的默认存储类
+```bash
+# 查看可用的存储类
+kubectl get storageclass
+
+# 查看默认存储类（带有 (default) 标记）
+kubectl get storageclass -o wide
+```
+
+如果有默认存储类，在 `kafka-cluster.yaml` 中删除或注释 `storageClassName` 行：
+```yaml
+# 注释掉或删除这行让 Kubernetes 使用默认存储类
+# storageClassName: standard
+```
+
+#### 方法 2: 指定正确的存储类
+```bash
+# 修改 kafka-cluster.yaml 中的存储类名称
+sed -i 's/# storageClassName: standard/storageClassName: <your-storage-class>/g' kafka-cluster.yaml
+
+# 常见的存储类名称示例：
+# - gp2, gp3 (AWS EKS)
+# - standard, ssd (GKE)
+# - managed-premium (Azure AKS)
+# - local-path (K3s, kind)
+# - hostpath (minikube)
+```
+
+#### 方法 3: 创建本地存储类（开发环境）
+```yaml
+# 创建 local-storage-class.yaml
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: local-storage
+provisioner: kubernetes.io/no-provisioner
+volumeBindingMode: WaitForFirstConsumer
+---
+# 然后应用
+kubectl apply -f local-storage-class.yaml
+
+# 修改 kafka-cluster.yaml 使用 local-storage
+storageClassName: local-storage
+```
+
+#### 方法 4: 手动创建 PV（高级用户）
+```yaml
+# 为每个 Kafka 节点创建 PV
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: kafka-data-kafka-0
+spec:
+  capacity:
+    storage: 20Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  hostPath:
+    path: /data/kafka-0
+```
+
+#### 更多配置示例
+更多存储配置示例请参考 [kafka-cluster-examples.yaml](kafka-cluster-examples.yaml) 文件，包含：
+- AWS EKS 配置
+- Google GKE 配置
+- Azure AKS 配置
+- 本地开发环境配置
+- 自定义存储类创建
+
 ## 集群测试
 
 ### 1. 生产和消费测试
@@ -273,12 +354,13 @@ kubectl exec -it kafka-0 -- kafka-configs --bootstrap-server kafka-client-servic
 ## 故障排除
 
 ### 常见问题
-1. **控制器选举失败**: 检查网络连接和控制器仲裁配置
-2. **Broker 启动失败**: 检查磁盘空间和内存配置
-3. **分区不平衡**: 使用重新分配工具平衡负载
-4. **消息丢失**: 检查 acks 和副本配置
-5. **性能问题**: 调整 JVM 参数和网络配置
-6. **存储格式化问题**: 检查 KRaft 存储目录格式化状态
+1. **Pod 调度失败**: 检查存储类配置，参见上方"存储配置故障排除"章节
+2. **控制器选举失败**: 检查网络连接和控制器仲裁配置
+3. **Broker 启动失败**: 检查磁盘空间和内存配置
+4. **分区不平衡**: 使用重新分配工具平衡负载
+5. **消息丢失**: 检查 acks 和副本配置
+6. **性能问题**: 调整 JVM 参数和网络配置
+7. **存储格式化问题**: 检查 KRaft 存储目录格式化状态
 
 ### 日志排查
 ```bash
