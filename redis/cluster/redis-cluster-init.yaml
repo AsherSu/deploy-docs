@@ -1,0 +1,47 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: redis-cluster-init
+  namespace: default
+spec:
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+      - name: redis-cluster-init
+        image: redis:7.2-alpine
+        command:
+        - /bin/sh
+        - -c
+        - |
+          set -e
+          
+          echo "等待所有 Redis 节点启动..."
+          sleep 30
+          
+          # 获取所有 Redis 节点的 IP
+          REDIS_NODES=""
+          for i in $(seq 0 5); do
+            POD_IP=$(nslookup redis-cluster-${i}.redis-cluster-service.default.svc.cluster.local | grep "Address:" | tail -1 | awk '{print $2}')
+            if [ ! -z "$POD_IP" ]; then
+              REDIS_NODES="${REDIS_NODES} ${POD_IP}:6379"
+            fi
+          done
+          
+          echo "发现的 Redis 节点: $REDIS_NODES"
+          
+          # 创建 Redis 集群
+          echo "创建 Redis 集群..."
+          redis-cli --cluster create $REDIS_NODES \
+            --cluster-replicas 1 \
+            --cluster-yes \
+            -a redis_cluster_password123
+            
+          echo "Redis 集群初始化完成"
+          
+          # 验证集群状态
+          FIRST_NODE=$(echo $REDIS_NODES | awk '{print $1}')
+          redis-cli -c -h $(echo $FIRST_NODE | cut -d: -f1) -p 6379 -a redis_cluster_password123 cluster nodes
+        env:
+        - name: REDIS_PASSWORD
+          value: "redis_cluster_password123"
