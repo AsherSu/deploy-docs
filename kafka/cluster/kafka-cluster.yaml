@@ -18,7 +18,7 @@ spec:
     spec:
       containers:
       - name: kafka
-        image: confluentinc/cp-kafka:7.4.0
+        image: docker.1ms.run/confluentinc/cp-kafka:7.4.0
         ports:
         - containerPort: 9092
           name: kafka-internal
@@ -28,6 +28,10 @@ spec:
           name: controller
         env:
         # KRaft 模式配置
+        - name: CLUSTER_ID
+          value: "MkU3OEVBNTcwNTJENDM2Qk"
+        - name: KAFKA_PROCESS_ROLES
+          value: "broker,controller"
         - name: KAFKA_PROCESS_ROLES
           value: "broker,controller"
         - name: KAFKA_CONTROLLER_QUORUM_VOTERS
@@ -84,19 +88,21 @@ spec:
           [[ $(hostname) =~ -([0-9]+)$ ]] || exit 1
           NODE_ID=${BASH_REMATCH[1]}
           
-          # 设置 Node ID (在 KRaft 模式下，这个 ID 用于控制器和代理)
           export KAFKA_NODE_ID=$NODE_ID
           
-          # 设置监听地址
           POD_NAME=$(hostname)
           export KAFKA_ADVERTISED_LISTENERS="PLAINTEXT://${POD_NAME}.kafka-service:9092,PLAINTEXT_HOST://localhost:$((9093 + $NODE_ID))"
           
-          # 检查是否需要格式化存储目录
+          # 格式化存储目录
           if [ ! -f /var/lib/kafka/data/meta.properties ]; then
             echo "Formatting storage directory..."
-            # 使用固定的集群 UUID 确保所有节点使用相同的集群标识
-            CLUSTER_ID="kafka-kraft-cluster-$(echo kafka-cluster | md5sum | cut -c1-22)"
-            kafka-storage format -t $CLUSTER_ID -c /etc/kafka/server.properties --ignore-formatted
+            CLUSTER_ID="MkU3OEVBNTcwNTJENDM2Qk"
+            
+            # 先运行 configure 生成 KRaft 模式的配置文件
+            /etc/confluent/docker/configure
+            
+            # 使用生成的配置文件进行格式化
+            kafka-storage format -t $CLUSTER_ID -c /etc/kafka/kafka.properties
           fi
           
           # 启动 Kafka
@@ -132,7 +138,7 @@ spec:
       # 如果集群有默认存储类，可以注释掉 storageClassName 行
       # 或者修改为您集群中可用的存储类名称
       # 常见的存储类名称: gp2, gp3, local-path, hostpath, nfs-client
-      # storageClassName: standard
+      storageClassName: local-path
 ---
 apiVersion: v1
 kind: Service
