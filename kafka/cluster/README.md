@@ -48,6 +48,14 @@ Warning FailedScheduling pod has unbound immediate PersistentVolumeClaims
 
 这表示存储类配置问题，解决方法：
 
+**快速诊断**: 运行诊断脚本自动检查和修复
+```bash
+# 运行存储类诊断脚本
+./fix-storage-class.sh
+```
+
+**手动排查步骤**:
+
 #### 方法 1: 检查并使用集群的默认存储类
 ```bash
 # 查看可用的存储类
