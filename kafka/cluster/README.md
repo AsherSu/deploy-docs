@@ -1,11 +1,11 @@
-# Kafka 集群部署
+# Kafka 集群部署 (KRaft 模式)
 
 ## 概述
-此配置部署一个 Kafka 集群，包含 3 个 Zookeeper 节点和 3 个 Kafka Broker，提供高可用性、数据分片和故障转移能力。
+此配置部署一个基于 KRaft 模式的 Kafka 集群，包含 3 个 Kafka 节点，每个节点同时充当 Broker 和 Controller，提供高可用性、数据分片和故障转移能力。KRaft 模式是 Kafka 的新架构，无需依赖 Zookeeper。
 
 ## 架构组件
-- **Zookeeper 集群**: 3 个节点提供元数据管理和协调服务
-- **Kafka 集群**: 3 个 Broker 节点处理消息存储和转发
+- **Kafka 集群**: 3 个节点，每个节点同时运行 Broker 和 Controller 角色
+- **KRaft 控制器**: 内置的元数据管理，替代 Zookeeper
 - **高可用性**: 支持节点故障自动恢复
 - **数据复制**: 默认 3 副本确保数据安全
 
@@ -16,18 +16,7 @@
 kubectl apply -f kafka-cluster.yaml
 ```
 
-2. 验证 Zookeeper 集群：
-```bash
-# 检查 Zookeeper 状态
-kubectl get pods -l app=zookeeper
-
-# 验证 Zookeeper 集群状态
-kubectl exec -it zookeeper-0 -- bash -c "echo stat | nc localhost 2181"
-kubectl exec -it zookeeper-1 -- bash -c "echo stat | nc localhost 2181" 
-kubectl exec -it zookeeper-2 -- bash -c "echo stat | nc localhost 2181"
-```
-
-3. 验证 Kafka 集群：
+2. 验证 Kafka 集群：
 ```bash
 # 检查 Kafka 状态
 kubectl get pods -l app=kafka
@@ -36,7 +25,7 @@ kubectl get pods -l app=kafka
 kubectl logs -f kafka-0
 ```
 
-4. 验证集群功能：
+3. 验证集群功能：
 ```bash
 # 进入 Kafka 容器
 kubectl exec -it kafka-0 -- bash
@@ -255,20 +244,15 @@ kubectl exec -it kafka-0 -- kafka-dump-log --files /var/lib/kafka/data/my-topic-
 # 扩展 StatefulSet
 kubectl patch statefulset kafka -p '{"spec":{"replicas":4}}'
 
+# 更新控制器选民配置（需要重启现有节点以应用新配置）
+# 注意：在 KRaft 模式下，扩展集群需要更新控制器仲裁配置
+# 建议在计划的维护窗口期间进行扩容操作
+
 # 创建数据再平衡计划
 kubectl exec -it kafka-0 -- kafka-reassign-partitions --bootstrap-server kafka-client-service:9092 --topics-to-move-json-file topics.json --broker-list "0,1,2,3" --generate
 
 # 执行再平衡
 kubectl exec -it kafka-0 -- kafka-reassign-partitions --bootstrap-server kafka-client-service:9092 --reassignment-json-file reassignment.json --execute
-```
-
-### 添加 Zookeeper 节点
-```bash
-# 扩展 Zookeeper（需要更新配置）
-kubectl patch statefulset zookeeper -p '{"spec":{"replicas":5}}'
-
-# 更新 Kafka 配置中的 Zookeeper 连接字符串
-kubectl patch statefulset kafka -p '{"spec":{"template":{"spec":{"containers":[{"name":"kafka","env":[{"name":"KAFKA_ZOOKEEPER_CONNECT","value":"zookeeper-0.zookeeper-service:2181,zookeeper-1.zookeeper-service:2181,zookeeper-2.zookeeper-service:2181,zookeeper-3.zookeeper-service:2181,zookeeper-4.zookeeper-service:2181"}]}]}}}}'
 ```
 
 ## 备份和恢复
@@ -289,22 +273,23 @@ kubectl exec -it kafka-0 -- kafka-configs --bootstrap-server kafka-client-servic
 ## 故障排除
 
 ### 常见问题
-1. **Zookeeper 连接失败**: 检查网络和端口配置
+1. **控制器选举失败**: 检查网络连接和控制器仲裁配置
 2. **Broker 启动失败**: 检查磁盘空间和内存配置
 3. **分区不平衡**: 使用重新分配工具平衡负载
 4. **消息丢失**: 检查 acks 和副本配置
 5. **性能问题**: 调整 JVM 参数和网络配置
+6. **存储格式化问题**: 检查 KRaft 存储目录格式化状态
 
 ### 日志排查
 ```bash
-# 检查 Zookeeper 日志
-kubectl logs zookeeper-0
-
 # 检查 Kafka 日志
 kubectl logs kafka-0
 
 # 检查集群状态
 kubectl exec -it kafka-0 -- kafka-log-dirs --bootstrap-server kafka-client-service:9092 --describe
+
+# 检查控制器状态
+kubectl exec -it kafka-0 -- kafka-metadata-shell --snapshot /var/lib/kafka/data/__cluster_metadata-0/00000000000000000000.log
 ```
 
 ## 注意事项
@@ -317,3 +302,5 @@ kubectl exec -it kafka-0 -- kafka-log-dirs --bootstrap-server kafka-client-servi
 6. **备份策略**: 定期备份重要主题数据
 7. **版本兼容**: 确保客户端和服务端版本兼容
 8. **安全配置**: 生产环境建议启用 SASL 认证和 SSL 加密
+9. **KRaft 模式**: 此部署使用 KRaft 模式，无需 Zookeeper 依赖
+10. **控制器仲裁**: 确保至少有半数以上的控制器节点可用
