@@ -1,4 +1,3 @@
-
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -95,7 +94,9 @@ spec:
           # 检查是否需要格式化存储目录
           if [ ! -f /var/lib/kafka/data/meta.properties ]; then
             echo "Formatting storage directory..."
-            kafka-storage format -t $(kafka-storage random-uuid) -c /etc/kafka/server.properties --ignore-formatted
+            # 使用固定的集群 UUID 确保所有节点使用相同的集群标识
+            CLUSTER_ID="kafka-kraft-cluster-$(echo kafka-cluster | md5sum | cut -c1-22)"
+            kafka-storage format -t $CLUSTER_ID -c /etc/kafka/server.properties --ignore-formatted
           fi
           
           # 启动 Kafka
